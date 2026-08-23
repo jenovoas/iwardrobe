@@ -7,7 +7,7 @@
         "code-review-graph",
         "serve",
         "--repo",
-        "/home/jnovoas/Proyectos/iwardrobe"
+        "/home/jnovoas/proyectos/iwardrobe"
       ]
     }
   }
