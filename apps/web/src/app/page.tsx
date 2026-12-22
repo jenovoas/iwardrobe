@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback } from "react";
+import React, { useCallback, useRef } from "react";
 import dynamic from 'next/dynamic';
+import api from "@/lib/api";
 import CameraFeed from "@/components/mirror/CameraFeed";
 import OverlayLayer from "@/components/mirror/OverlayLayer";
 import AriaAvatar from "@/components/aria/AriaAvatar";
@@ -92,15 +93,20 @@ export default function Home() {
     }
   }, [gesture, activeView, focusedWidgetIndex]);
 
+  const googleCodeHandled = useRef(false);
+
   React.useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const token = params.get("token");
-      if (token) {
-        window.history.replaceState({}, document.title, "/");
-        login(token);
-      }
-    }
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    if (!code || googleCodeHandled.current) return;
+    googleCodeHandled.current = true;
+    // Remove the single-use code from the URL before exchanging it.
+    window.history.replaceState({}, document.title, "/");
+    api
+      .post("/auth/google/exchange", { code })
+      .then((res) => login(res.data.access_token))
+      .catch((error) => console.error("Google login exchange failed:", error));
   }, [login]);
 
   const handleItemSelect = useCallback((item: ClothingItem) => {
