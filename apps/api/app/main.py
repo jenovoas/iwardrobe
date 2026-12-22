@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import auth, biometrics, recommendation
+from app.routers import auth, biometrics, recommendation, wardrobe
 from app.core.database import engine, Base
 
 @asynccontextmanager
@@ -27,6 +27,7 @@ app.add_middleware(
 app.include_router(auth.router, tags=["auth"])
 app.include_router(biometrics.router, tags=["biometrics"])
 app.include_router(recommendation.router, tags=["recommendations"])
+app.include_router(wardrobe.router, tags=["wardrobe"])
 
 @app.get("/")
 async def root():
