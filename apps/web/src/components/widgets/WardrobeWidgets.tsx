@@ -13,6 +13,7 @@ interface WardrobeWidgetsProps {
     swipeDirection?: "left" | "right" | "up" | "down" | null;
     videoRef?: React.RefObject<HTMLVideoElement | null>;
     isFocused?: boolean;
+    categories?: ClothingCategory[];
 }
 
 const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
@@ -21,7 +22,8 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
     onItemSelect,
     swipeDirection,
     videoRef,
-    isFocused = false
+    isFocused = false,
+    categories
 }) => {
     const [selectedCategoryIndex, setSelectedCategoryIndex] = useState(0);
     const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
@@ -29,20 +31,21 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
 
     // Detect ambient light and get adaptive color scheme
     const { lightLevel, colorScheme, isMounted } = useAmbientLight(videoRef);
+    const categoryList = categories ?? clothingData;
 
     // Handle swipe navigation between categories
     useEffect(() => {
         if (swipeDirection === "left") {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setSelectedCategoryIndex(prev =>
-                prev < clothingData.length - 1 ? prev + 1 : 0
+                prev < categoryList.length - 1 ? prev + 1 : 0
             );
         } else if (swipeDirection === "right") {
             setSelectedCategoryIndex(prev =>
-                prev > 0 ? prev - 1 : clothingData.length - 1
+                prev > 0 ? prev - 1 : categoryList.length - 1
             );
         }
-    }, [swipeDirection]);
+    }, [swipeDirection, categoryList]);
 
     // Detect hover with hand position
     useEffect(() => {
@@ -66,7 +69,7 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
         if (relativeY >= 0 && relativeY <= 1) {
             if (expandedCategory) {
                 // Pointing at expanded items
-                const category = clothingData.find(cat => cat.name === expandedCategory);
+                const category = categoryList.find(cat => cat.name === expandedCategory);
                 if (category) {
                     const itemIndex = Math.floor(relativeY * category.items.length);
                     if (itemIndex >= 0 && itemIndex < category.items.length) {
@@ -75,13 +78,13 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
                 }
             } else {
                 // Pointing at categories
-                const categoryIndex = Math.floor(relativeY * clothingData.length);
-                if (categoryIndex >= 0 && categoryIndex < clothingData.length) {
+                const categoryIndex = Math.floor(relativeY * categoryList.length);
+                if (categoryIndex >= 0 && categoryIndex < categoryList.length) {
                     setSelectedCategoryIndex(categoryIndex);
                 }
             }
         }
-    }, [handPosition, isPointing, expandedCategory]);
+    }, [handPosition, isPointing, expandedCategory, categoryList]);
 
     const handleCategoryClick = useCallback((category: ClothingCategory) => {
         setExpandedCategory(prev => prev === category.name ? null : category.name);
@@ -96,6 +99,7 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
     return (
         <div className={`mt-4 space-y-2 w-full max-w-[220px] transition-all duration-300 pointer-events-auto ${isFocused ? 'scale-105 ring-2 ring-white/30 rounded-xl p-2 bg-white/5' : 'opacity-80'}`}>
             <WardrobeList
+                categories={categoryList}
                 selectedCategoryIndex={selectedCategoryIndex}
                 expandedCategory={expandedCategory}
                 hoveredItemId={hoveredItemId}
@@ -148,6 +152,7 @@ const WardrobeWidgets: React.FC<WardrobeWidgetsProps> = ({
 }
 
 interface WardrobeListProps {
+    categories: ClothingCategory[];
     selectedCategoryIndex: number;
     expandedCategory: string | null;
     hoveredItemId: string | null;
@@ -160,6 +165,7 @@ interface WardrobeListProps {
 
 // Memoized list component to prevent re-renders on hand position update
 const WardrobeList = React.memo(({
+    categories,
     selectedCategoryIndex,
     expandedCategory,
     hoveredItemId,
@@ -191,7 +197,7 @@ const WardrobeList = React.memo(({
 
     return (
         <>
-            {clothingData.map((category, index) => {
+            {categories.map((category, index) => {
                 const isSelected = index === selectedCategoryIndex;
                 const isExpanded = expandedCategory === category.name;
 

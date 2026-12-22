@@ -8,9 +8,10 @@ interface ClothingDetailPanelProps {
     item: ClothingItem | null;
     onClose: () => void;
     onTryOn: (item: ClothingItem) => void;
+    onDelete?: (item: ClothingItem) => void | Promise<void>;
 }
 
-const ClothingDetailPanel: React.FC<ClothingDetailPanelProps> = ({ item, onClose, onTryOn }) => {
+const ClothingDetailPanel: React.FC<ClothingDetailPanelProps> = ({ item, onClose, onTryOn, onDelete }) => {
     if (!item) return null;
 
     const formatDate = (dateString?: string) => {
@@ -92,6 +93,15 @@ const ClothingDetailPanel: React.FC<ClothingDetailPanelProps> = ({ item, onClose
                             >
                                 ✨ Probar
                             </button>
+                            {onDelete && (
+                                <button
+                                    onClick={() => onDelete(item)}
+                                    className="px-4 py-3 bg-red-500/10 hover:bg-red-500/20 border border-red-400/20 rounded-xl transition-all text-red-200/90 hover:text-red-100"
+                                    aria-label={`Eliminar ${item.name}`}
+                                >
+                                    Eliminar
+                                </button>
+                            )}
                             <button
                                 onClick={onClose}
                                 className="px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all text-white/80 hover:text-white"
