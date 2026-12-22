@@ -4,6 +4,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ClothingItem } from '@/data/clothingData';
 import { useAmbientLight } from '@/hooks/useAmbientLight';
+import type { SavedOutfit } from '@/lib/wardrobeApi';
 import { ShoppingBag, X } from 'lucide-react';
 
 export interface OutfitState {
@@ -21,6 +22,10 @@ interface TryOnWidgetProps {
     onClose?: () => void;
     isVisible: boolean;
     videoRef?: React.RefObject<HTMLVideoElement | null>;
+    savedOutfits?: SavedOutfit[];
+    onSaveOutfit?: () => void | Promise<void>;
+    onActivateOutfit?: (outfitId: number) => void | Promise<void>;
+    onDeleteOutfit?: (outfitId: number) => void | Promise<void>;
 }
 
 const TryOnWidget: React.FC<TryOnWidgetProps> = ({
@@ -29,7 +34,11 @@ const TryOnWidget: React.FC<TryOnWidgetProps> = ({
     onClearOutfit,
     onClose,
     isVisible,
-    videoRef
+    videoRef,
+    savedOutfits,
+    onSaveOutfit,
+    onActivateOutfit,
+    onDeleteOutfit
 }) => {
     const { colorScheme, isMounted, lightLevel } = useAmbientLight(videoRef);
 
@@ -146,6 +155,54 @@ const TryOnWidget: React.FC<TryOnWidgetProps> = ({
                             </div>
                         </div>
                     </div>
+
+                    {/* Saved outfits (authenticated users only) */}
+                    {savedOutfits && onActivateOutfit && (
+                        <div className="px-4 py-3 border-t border-white/10 space-y-2 max-h-44 overflow-y-auto">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs opacity-60">Outfits guardados</span>
+                                {onSaveOutfit && (
+                                    <button
+                                        onClick={() => { void onSaveOutfit(); }}
+                                        disabled={itemCount === 0}
+                                        className="text-[11px] px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                        + Guardar actual
+                                    </button>
+                                )}
+                            </div>
+                            {savedOutfits.length === 0 ? (
+                                <p className="text-[11px] opacity-40">Aún no hay outfits guardados.</p>
+                            ) : (
+                                savedOutfits.map((saved) => (
+                                    <div
+                                        key={saved.id}
+                                        className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${saved.isActive ? 'bg-white/10 border-white/30' : 'bg-white/5 border-white/10'}`}
+                                    >
+                                        <button
+                                            onClick={() => { void onActivateOutfit(saved.id); }}
+                                            className="flex-1 text-left text-xs truncate hover:opacity-80"
+                                            aria-label={`Activar ${saved.name || (saved.isActive ? "outfit actual" : `outfit ${saved.id}`)}`}
+                                        >
+                                            {saved.name || (saved.isActive ? "Outfit actual" : `Outfit #${saved.id}`)}
+                                            {saved.isActive && (
+                                                <span className="ml-2 text-[10px] text-green-300">Activo</span>
+                                            )}
+                                        </button>
+                                        {onDeleteOutfit && (
+                                            <button
+                                                onClick={() => { void onDeleteOutfit(saved.id); }}
+                                                className="text-xs px-1.5 py-0.5 rounded bg-red-500/20 hover:bg-red-500/40 text-red-200"
+                                                aria-label={`Eliminar ${saved.name || (saved.isActive ? "outfit actual" : `outfit ${saved.id}`)}`}
+                                            >
+                                                ×
+                                            </button>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
 
                     {/* Footer / Summary */}
                     <div className="p-4 border-t border-white/10 bg-white/5">

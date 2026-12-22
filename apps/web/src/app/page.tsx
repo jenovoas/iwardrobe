@@ -24,12 +24,17 @@ import Clock from "@/components/common/Clock";
 import { useSmartMirror } from "@/hooks/useSmartMirror";
 import { clothingData, ClothingCategory, ClothingItem } from "@/data/clothingData";
 import {
+  activateOutfit,
+  createOutfit,
+  deleteOutfit,
   deleteWardrobeItem,
   fetchOutfit,
+  fetchOutfits,
   fetchWardrobeItems,
   groupItemsIntoCategories,
   saveOutfit,
   seedWardrobe,
+  type SavedOutfit,
 } from "@/lib/wardrobeApi";
 import { motion } from "framer-motion";
 import { useAmbientLight } from "@/hooks/useAmbientLight";
@@ -70,6 +75,7 @@ export default function Home() {
   const [isTryOnActive, setIsTryOnActive] = React.useState(false);
   const [selectedClothingItem, setSelectedClothingItem] = React.useState<ClothingItem | null>(null);
   const [outfit, setOutfit] = React.useState<OutfitState>({});
+  const [savedOutfits, setSavedOutfits] = React.useState<SavedOutfit[]>([]);
   const [wardrobeCategories, setWardrobeCategories] = React.useState<ClothingCategory[]>(clothingData);
   const [wardrobeError, setWardrobeError] = React.useState<string | null>(null);
 
@@ -119,6 +125,7 @@ export default function Home() {
     if (!user) {
       setWardrobeCategories(clothingData);
       setOutfit({});
+      setSavedOutfits([]);
       setWardrobeError(null);
       return;
     }
@@ -134,18 +141,29 @@ export default function Home() {
 
         setWardrobeCategories(groupItemsIntoCategories(items));
 
-        try {
-          const remoteOutfit = await fetchOutfit();
-          if (!cancelled) setOutfit(remoteOutfit);
-        } catch (outfitError) {
-          console.warn("No se pudo cargar el outfit remoto:", outfitError);
+        const [outfitResult, outfitsResult] = await Promise.allSettled([
+          fetchOutfit(),
+          fetchOutfits(),
+        ]);
+        if (cancelled) return;
+
+        if (outfitResult.status === "fulfilled") {
+          setOutfit(outfitResult.value);
+        } else {
+          console.warn("No se pudo cargar el outfit remoto:", outfitResult.reason);
         }
-        if (!cancelled) setWardrobeError(null);
+        if (outfitsResult.status === "fulfilled") {
+          setSavedOutfits(outfitsResult.value);
+        } else {
+          console.warn("No se pudieron cargar los outfits guardados:", outfitsResult.reason);
+        }
+        setWardrobeError(null);
       } catch (error) {
         console.warn("No se pudo cargar el guardarropa remoto:", error);
         if (!cancelled) {
           setWardrobeCategories(clothingData);
           setOutfit({});
+          setSavedOutfits([]);
           setWardrobeError("Mostrando catálogo local: no se pudo conectar con tu guardarropa.");
         }
       }
@@ -157,15 +175,25 @@ export default function Home() {
     };
   }, [user]);
 
+  const refreshSavedOutfits = useCallback(async () => {
+    if (!user) return;
+    try {
+      setSavedOutfits(await fetchOutfits());
+    } catch (error) {
+      console.warn("No se pudieron cargar los outfits guardados:", error);
+    }
+  }, [user]);
+
   const persistOutfit = useCallback(async (nextOutfit: OutfitState) => {
     if (!user) return;
     try {
       await saveOutfit(nextOutfit);
+      await refreshSavedOutfits();
     } catch (error) {
       console.warn("No se pudo guardar el outfit:", error);
       setWardrobeError("No se pudo guardar el outfit. Revisa tu conexión.");
     }
-  }, [user]);
+  }, [user, refreshSavedOutfits]);
 
   const handleItemSelect = useCallback((item: ClothingItem) => {
     setSelectedClothingItem(item);
@@ -199,6 +227,45 @@ export default function Home() {
     setOutfit({});
     void persistOutfit({});
   }, [persistOutfit]);
+
+  const handleSaveOutfit = useCallback(async () => {
+    if (!user) return;
+    if (!Object.values(outfit).some(Boolean)) return;
+    try {
+      await createOutfit(outfit, `Outfit ${savedOutfits.length + 1}`);
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo guardar el outfit:", error);
+      setWardrobeError("No se pudo guardar el outfit. Revisa tu conexión.");
+    }
+  }, [user, outfit, savedOutfits.length, refreshSavedOutfits]);
+
+  const handleActivateOutfit = useCallback(async (outfitId: number) => {
+    if (!user) return;
+    try {
+      const activated = await activateOutfit(outfitId);
+      setOutfit(activated.outfit);
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo activar el outfit:", error);
+      setWardrobeError("No se pudo activar el outfit. Revisa tu conexión.");
+    }
+  }, [user, refreshSavedOutfits]);
+
+  const handleDeleteOutfit = useCallback(async (outfitId: number) => {
+    if (!user) return;
+    const target = savedOutfits.find((saved) => saved.id === outfitId);
+    try {
+      await deleteOutfit(outfitId);
+      if (target?.isActive) {
+        setOutfit({});
+      }
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo eliminar el outfit:", error);
+      setWardrobeError("No se pudo eliminar el outfit. Revisa tu conexión.");
+    }
+  }, [user, savedOutfits, refreshSavedOutfits]);
 
   const handleDeleteItem = useCallback(async (item: ClothingItem) => {
     if (!user) return;
@@ -506,6 +573,10 @@ export default function Home() {
         onClose={() => setIsTryOnActive(false)}
         isVisible={isTryOnActive}
         videoRef={videoRef}
+        savedOutfits={user ? savedOutfits : undefined}
+        onSaveOutfit={user ? handleSaveOutfit : undefined}
+        onActivateOutfit={user ? handleActivateOutfit : undefined}
+        onDeleteOutfit={user ? handleDeleteOutfit : undefined}
       />
     </main>
   );
