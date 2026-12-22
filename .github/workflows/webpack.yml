@@ -28,7 +28,7 @@ jobs:
 
     - name: Run API tests
       working-directory: apps/api
-      run: "$RUNNER_TEMP/venv/bin/python" -m pytest -v
+      run: '"$RUNNER_TEMP/venv/bin/python" -m pytest -v'
 
   web:
     name: Web lint, types and build (Node.js ${{ matrix.node-version }})
