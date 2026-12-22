@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional, Literal
 from pydantic import BaseModel
 
@@ -49,12 +50,38 @@ class OutfitSlots(BaseModel):
     }
 
 
+class OutfitCreate(OutfitSlots):
+    name: Optional[str] = None
+
+
+class OutfitUpdate(BaseModel):
+    name: Optional[str] = None
+    head: Optional[int] = None
+    top: Optional[int] = None
+    bottom: Optional[int] = None
+    feet: Optional[int] = None
+    accessories: Optional[int] = None
+
+    model_config = {
+        "extra": "forbid"
+    }
+
+
 class OutfitOut(BaseModel):
     head: Optional[WardrobeItemOut] = None
     top: Optional[WardrobeItemOut] = None
     bottom: Optional[WardrobeItemOut] = None
     feet: Optional[WardrobeItemOut] = None
     accessories: Optional[WardrobeItemOut] = None
+
+
+class OutfitDetailOut(OutfitOut):
+    id: int
+    user_id: int
+    name: Optional[str] = None
+    is_active: bool = False
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
 
 class WardrobeSeed(BaseModel):

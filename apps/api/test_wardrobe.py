@@ -202,6 +202,13 @@ def test_outfit_persistence_removal_and_clearing():
         assert persisted.json()["top"]["name"] == "Camisa Oxford Blanca"
         assert persisted.json()["bottom"]["id"] == pants["id"]
 
+        outfits_after_save = client.get("/wardrobe/outfits", headers=relogin_headers)
+        assert outfits_after_save.status_code == 200
+        saved_outfits = outfits_after_save.json()
+        assert len(saved_outfits) == 1
+        assert saved_outfits[0]["is_active"] is True
+        assert saved_outfits[0]["top"]["id"] == shirt["id"]
+
         # Changing a slot and clearing another must persist
         update_response = client.put(
             "/wardrobe/outfit",
@@ -225,6 +232,9 @@ def test_outfit_persistence_removal_and_clearing():
         assert clear_response.status_code == 200
         cleared = client.get("/wardrobe/outfit", headers=headers).json()
         assert all(value is None for value in cleared.values())
+        cleared_outfits = client.get("/wardrobe/outfits", headers=headers).json()
+        assert len(cleared_outfits) == 1
+        assert all(cleared_outfits[0][slot] is None for slot in ("head", "top", "bottom", "feet", "accessories"))
 
         # Deleting an item referenced by an outfit also clears that slot
         client.put("/wardrobe/outfit", json={"top": shirt["id"]}, headers=headers)
@@ -388,3 +398,253 @@ def test_seed_is_idempotent_once_per_user():
         )
         assert after_delete_seed.status_code == 200
         assert after_delete_seed.json() == []
+
+
+def test_outfit_crud_and_active_selection():
+    with TestClient(app) as client:
+        headers = register_and_login(client, "outfit-crud")
+
+        shirt = create_item(client, headers)
+        coat = create_item(
+            client,
+            headers,
+            name="Abrigo Negro",
+            category="Abrigos",
+            color="Negro",
+            brand="Zara",
+        )
+        pants = create_item(
+            client,
+            headers,
+            name="Pantalón Chino",
+            category="Pantalones",
+            color="Beige",
+            brand="Uniqlo",
+        )
+        shoes = create_item(
+            client,
+            headers,
+            name="Zapatillas Blancas",
+            category="Zapatos",
+            color="Blanco",
+            brand="Nike",
+        )
+
+        assert client.get("/wardrobe/outfits", headers=headers).json() == []
+
+        casual_response = client.post(
+            "/wardrobe/outfits",
+            json={"name": "Casual", "top": shirt["id"], "bottom": pants["id"]},
+            headers=headers,
+        )
+        assert casual_response.status_code == 200, casual_response.text
+        casual = casual_response.json()
+        assert casual["id"] > 0
+        assert casual["name"] == "Casual"
+        assert casual["is_active"] is True
+        assert casual["top"]["id"] == shirt["id"]
+        assert casual["bottom"]["id"] == pants["id"]
+        assert casual["head"] is None
+
+        # First outfit becomes active through the legacy active endpoint too
+        active = client.get("/wardrobe/outfit", headers=headers).json()
+        assert active["top"]["id"] == shirt["id"]
+        assert active["bottom"]["id"] == pants["id"]
+
+        formal_response = client.post(
+            "/wardrobe/outfits",
+            json={
+                "name": "Formal",
+                "top": coat["id"],
+                "bottom": pants["id"],
+                "feet": shoes["id"],
+            },
+            headers=headers,
+        )
+        assert formal_response.status_code == 200
+        formal = formal_response.json()
+        assert formal["is_active"] is False
+
+        listed = client.get("/wardrobe/outfits", headers=headers).json()
+        assert [(item["id"], item["is_active"]) for item in listed] == [
+            (casual["id"], True),
+            (formal["id"], False),
+        ]
+
+        detail = client.get(f"/wardrobe/outfits/{formal['id']}", headers=headers)
+        assert detail.status_code == 200
+        assert detail.json()["feet"]["id"] == shoes["id"]
+
+        activate = client.post(
+            f"/wardrobe/outfits/{formal['id']}/activate",
+            headers=headers,
+        )
+        assert activate.status_code == 200
+        assert activate.json()["is_active"] is True
+        active_after_switch = client.get("/wardrobe/outfit", headers=headers).json()
+        assert active_after_switch["top"]["id"] == coat["id"]
+        assert active_after_switch["feet"]["id"] == shoes["id"]
+
+        listed_after_switch = client.get("/wardrobe/outfits", headers=headers).json()
+        assert [(item["id"], item["is_active"]) for item in listed_after_switch] == [
+            (casual["id"], False),
+            (formal["id"], True),
+        ]
+
+        # PATCH updates only the provided fields
+        patch_response = client.patch(
+            f"/wardrobe/outfits/{formal['id']}",
+            json={"name": "Formal v2"},
+            headers=headers,
+        )
+        assert patch_response.status_code == 200
+        replaced = patch_response.json()
+        assert replaced["name"] == "Formal v2"
+        assert replaced["top"]["id"] == coat["id"]
+        assert replaced["bottom"]["id"] == pants["id"]
+        assert replaced["feet"]["id"] == shoes["id"]
+
+        # PUT replaces all slots; omitted slots are cleared and name is kept
+        put_response = client.put(
+            f"/wardrobe/outfits/{casual['id']}",
+            json={"top": coat["id"]},
+            headers=headers,
+        )
+        assert put_response.status_code == 200
+        replaced_casual = put_response.json()
+        assert replaced_casual["name"] == "Casual"
+        assert replaced_casual["top"]["id"] == coat["id"]
+        assert replaced_casual["bottom"] is None
+        assert replaced_casual["feet"] is None
+
+        # Deleting a non-active outfit leaves the active selection untouched
+        assert client.delete(f"/wardrobe/outfits/{casual['id']}", headers=headers).status_code == 200
+        assert client.get(f"/wardrobe/outfits/{casual['id']}", headers=headers).status_code == 404
+        still_active = client.get("/wardrobe/outfit", headers=headers).json()
+        assert still_active["top"]["id"] == coat["id"]
+
+        # Deleting the active outfit clears the active selection
+        assert client.delete(f"/wardrobe/outfits/{formal['id']}", headers=headers).status_code == 200
+        after_delete = client.get("/wardrobe/outfit", headers=headers).json()
+        assert all(value is None for value in after_delete.values())
+        assert client.get("/wardrobe/outfits", headers=headers).json() == []
+
+
+def test_outfit_crud_isolation_and_validation():
+    with TestClient(app) as client:
+        headers_a = register_and_login(client, "outfit-a")
+        headers_b = register_and_login(client, "outfit-b")
+
+        shirt = create_item(client, headers_a)
+        pants = create_item(
+            client,
+            headers_a,
+            name="Pantalón Negro",
+            category="Pantalones",
+            color="Negro",
+            brand="Levi's",
+        )
+        outfit_response = client.post(
+            "/wardrobe/outfits",
+            json={"name": "Privado", "top": shirt["id"]},
+            headers=headers_a,
+        )
+        assert outfit_response.status_code == 200
+        outfit_a = outfit_response.json()
+
+        assert client.get("/wardrobe/outfits", headers=headers_b).json() == []
+        assert client.get(f"/wardrobe/outfits/{outfit_a['id']}", headers=headers_b).status_code == 404
+        assert (
+            client.put(
+                f"/wardrobe/outfits/{outfit_a['id']}",
+                json={"top": None},
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+        assert (
+            client.patch(
+                f"/wardrobe/outfits/{outfit_a['id']}",
+                json={"name": "Hacked"},
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+        assert (
+            client.delete(f"/wardrobe/outfits/{outfit_a['id']}", headers=headers_b).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                f"/wardrobe/outfits/{outfit_a['id']}/activate",
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                "/wardrobe/outfits",
+                json={"top": shirt["id"]},
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+
+        wrong_slot = client.post(
+            "/wardrobe/outfits",
+            json={"top": pants["id"]},
+            headers=headers_a,
+        )
+        assert wrong_slot.status_code == 400
+
+        missing_item = client.post(
+            "/wardrobe/outfits",
+            json={"top": 999999},
+            headers=headers_a,
+        )
+        assert missing_item.status_code == 404
+
+        extra_field = client.post(
+            "/wardrobe/outfits",
+            json={"top": shirt["id"], "unknown": pants["id"]},
+            headers=headers_a,
+        )
+        assert extra_field.status_code == 422
+
+        # User A's outfit is intact after failed attempts by user B
+        still_there = client.get(f"/wardrobe/outfits/{outfit_a['id']}", headers=headers_a)
+        assert still_there.status_code == 200
+        assert still_there.json()["top"]["id"] == shirt["id"]
+
+
+def test_deleting_item_clears_slot_in_all_outfits():
+    with TestClient(app) as client:
+        headers = register_and_login(client, "multi-outfit")
+        shirt = create_item(client, headers)
+        pants = create_item(
+            client,
+            headers,
+            name="Pantalón Azul",
+            category="Pantalones",
+            color="Azul",
+            brand="Levi's",
+        )
+
+        first = client.post(
+            "/wardrobe/outfits",
+            json={"name": "Uno", "top": shirt["id"], "bottom": pants["id"]},
+            headers=headers,
+        ).json()
+        second = client.post(
+            "/wardrobe/outfits",
+            json={"name": "Dos", "top": shirt["id"]},
+            headers=headers,
+        ).json()
+
+        assert client.delete(f"/wardrobe/items/{shirt['id']}", headers=headers).status_code == 200
+
+        for outfit_id in (first["id"], second["id"]):
+            response = client.get(f"/wardrobe/outfits/{outfit_id}", headers=headers)
+            assert response.status_code == 200
+            assert response.json()["top"] is None
+        assert client.get(f"/wardrobe/outfits/{first['id']}", headers=headers).json()["bottom"]["id"] == pants["id"]

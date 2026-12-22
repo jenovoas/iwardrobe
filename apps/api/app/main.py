@@ -3,12 +3,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth, biometrics, recommendation, wardrobe
 from app.core.database import engine, Base
+from app.core.migrations import run_migrations
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # on startup
+    # on startup: ensure base metadata exists and apply explicit schema migrations
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    run_migrations()
     yield
     # on shutdown
     # (no shutdown events in the original code)
