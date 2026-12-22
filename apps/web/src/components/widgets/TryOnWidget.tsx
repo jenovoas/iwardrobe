@@ -92,7 +92,7 @@ const TryOnWidget: React.FC<TryOnWidgetProps> = ({
                     animate={{ x: 0, opacity: 1 }}
                     exit={{ x: 300, opacity: 0 }}
                     transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className={`fixed right-8 top-24 bottom-24 w-80 rounded-3xl backdrop-blur-xl border border-white/10 shadow-2xl overflow-hidden flex flex-col
+                    className={`fixed right-8 top-24 bottom-24 z-40 w-80 rounded-3xl backdrop-blur-xl border border-white/10 shadow-2xl overflow-hidden flex flex-col
                         ${isMounted ? 'bg-black/40' : 'bg-black/60'}
                     `}
                 >
