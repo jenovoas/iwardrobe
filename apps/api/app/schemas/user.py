@@ -1,5 +1,5 @@
 from typing import Optional
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -19,6 +19,9 @@ class User(UserBase):
 class Token(BaseModel):
     access_token: str
     token_type: str
+
+class OAuthCodeExchange(BaseModel):
+    code: str = Field(min_length=1)
 
 class TokenData(BaseModel):
     email: Optional[str] = None
