@@ -17,20 +17,18 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Use Python 3.13
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.13"
+    - name: Create Python 3.13 virtual environment
+      run: |
+        uv venv "$RUNNER_TEMP/venv" --python 3.13
+        "$RUNNER_TEMP/venv/bin/python" --version
 
     - name: Install API dependencies
       working-directory: apps/api
-      run: |
-        python -m pip install --upgrade pip
-        python -m pip install -r requirements.txt
+      run: uv pip install --python "$RUNNER_TEMP/venv/bin/python" -r requirements.txt
 
     - name: Run API tests
       working-directory: apps/api
-      run: python -m pytest -v
+      run: "$RUNNER_TEMP/venv/bin/python" -m pytest -v
 
   web:
     name: Web lint, types and build (Node.js ${{ matrix.node-version }})
