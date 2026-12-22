@@ -13,9 +13,12 @@ jobs:
   api:
     name: API tests (Python 3.13)
     runs-on: [self-hosted, luna]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Create Python 3.13 virtual environment
       run: |
@@ -33,6 +36,7 @@ jobs:
   web:
     name: Web lint, types and build (Node.js ${{ matrix.node-version }})
     runs-on: [self-hosted, luna]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     strategy:
       fail-fast: false
@@ -41,6 +45,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Use Node.js ${{ matrix.node-version }}
       uses: actions/setup-node@v4
