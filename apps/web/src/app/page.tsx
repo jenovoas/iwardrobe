@@ -23,7 +23,20 @@ import ShoppingWidget from "@/components/widgets/ShoppingWidget";
 import TryOnWidget, { OutfitState } from "@/components/widgets/TryOnWidget";
 import Clock from "@/components/common/Clock";
 import { useSmartMirror } from "@/hooks/useSmartMirror";
-import { ClothingItem } from "@/data/clothingData";
+import { clothingData, ClothingCategory, ClothingItem } from "@/data/clothingData";
+import {
+  activateOutfit,
+  createOutfit,
+  deleteOutfit,
+  deleteWardrobeItem,
+  fetchOutfit,
+  fetchOutfits,
+  fetchWardrobeItems,
+  groupItemsIntoCategories,
+  saveOutfit,
+  seedWardrobe,
+  type SavedOutfit,
+} from "@/lib/wardrobeApi";
 import { motion } from "framer-motion";
 import { useAmbientLight } from "@/hooks/useAmbientLight";
 import { Settings, Sun, Moon, Lightbulb } from "lucide-react";
@@ -63,6 +76,9 @@ export default function Home() {
   const [isTryOnActive, setIsTryOnActive] = React.useState(false);
   const [selectedClothingItem, setSelectedClothingItem] = React.useState<ClothingItem | null>(null);
   const [outfit, setOutfit] = React.useState<OutfitState>({});
+  const [savedOutfits, setSavedOutfits] = React.useState<SavedOutfit[]>([]);
+  const [wardrobeCategories, setWardrobeCategories] = React.useState<ClothingCategory[]>(clothingData);
+  const [wardrobeError, setWardrobeError] = React.useState<string | null>(null);
 
   const [activeView, setActiveView] = React.useState<'menu' | 'wardrobe' | 'hair' | 'beard' | 'shopping'>('menu');
   const [focusedWidgetIndex, setFocusedWidgetIndex] = React.useState(0);
@@ -109,6 +125,82 @@ export default function Home() {
       .catch((error) => console.error("Google login exchange failed:", error));
   }, [login]);
 
+  React.useEffect(() => {
+    let cancelled = false;
+
+    if (!user) {
+      setWardrobeCategories(clothingData);
+      setOutfit({});
+      setSavedOutfits([]);
+      setWardrobeError(null);
+      return;
+    }
+
+    const loadWardrobe = async () => {
+      try {
+        let items = await fetchWardrobeItems();
+        if (items.length === 0) {
+          const catalogItems = clothingData.flatMap((category) => category.items);
+          items = await seedWardrobe(catalogItems);
+        }
+        if (cancelled) return;
+
+        setWardrobeCategories(groupItemsIntoCategories(items));
+
+        const [outfitResult, outfitsResult] = await Promise.allSettled([
+          fetchOutfit(),
+          fetchOutfits(),
+        ]);
+        if (cancelled) return;
+
+        if (outfitResult.status === "fulfilled") {
+          setOutfit(outfitResult.value);
+        } else {
+          console.warn("No se pudo cargar el outfit remoto:", outfitResult.reason);
+        }
+        if (outfitsResult.status === "fulfilled") {
+          setSavedOutfits(outfitsResult.value);
+        } else {
+          console.warn("No se pudieron cargar los outfits guardados:", outfitsResult.reason);
+        }
+        setWardrobeError(null);
+      } catch (error) {
+        console.warn("No se pudo cargar el guardarropa remoto:", error);
+        if (!cancelled) {
+          setWardrobeCategories(clothingData);
+          setOutfit({});
+          setSavedOutfits([]);
+          setWardrobeError("Mostrando catálogo local: no se pudo conectar con tu guardarropa.");
+        }
+      }
+    };
+
+    void loadWardrobe();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const refreshSavedOutfits = useCallback(async () => {
+    if (!user) return;
+    try {
+      setSavedOutfits(await fetchOutfits());
+    } catch (error) {
+      console.warn("No se pudieron cargar los outfits guardados:", error);
+    }
+  }, [user]);
+
+  const persistOutfit = useCallback(async (nextOutfit: OutfitState) => {
+    if (!user) return;
+    try {
+      await saveOutfit(nextOutfit);
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo guardar el outfit:", error);
+      setWardrobeError("No se pudo guardar el outfit. Revisa tu conexión.");
+    }
+  }, [user, refreshSavedOutfits]);
+
   const handleItemSelect = useCallback((item: ClothingItem) => {
     setSelectedClothingItem(item);
   }, []);
@@ -121,24 +213,94 @@ export default function Home() {
     else if (item.category === "Accesorios") slot = "accessories";
 
     if (slot) {
-      setOutfit(prev => ({ ...prev, [slot]: item }));
+      const nextOutfit = { ...outfit, [slot]: item };
+      setOutfit(nextOutfit);
+      void persistOutfit(nextOutfit);
     }
 
     setIsTryOnActive(true);
     setSelectedClothingItem(null);
-  }, []);
+  }, [outfit, persistOutfit]);
 
-  const handleRemoveItem = (slot: keyof OutfitState) => {
-    setOutfit(prev => {
-      const newOutfit = { ...prev };
-      delete newOutfit[slot];
-      return newOutfit;
-    });
-  };
+  const handleRemoveItem = useCallback((slot: keyof OutfitState) => {
+    const nextOutfit = { ...outfit };
+    delete nextOutfit[slot];
+    setOutfit(nextOutfit);
+    void persistOutfit(nextOutfit);
+  }, [outfit, persistOutfit]);
 
-  const handleClearOutfit = () => {
+  const handleClearOutfit = useCallback(() => {
     setOutfit({});
-  };
+    void persistOutfit({});
+  }, [persistOutfit]);
+
+  const handleSaveOutfit = useCallback(async () => {
+    if (!user) return;
+    if (!Object.values(outfit).some(Boolean)) return;
+    try {
+      await createOutfit(outfit, `Outfit ${savedOutfits.length + 1}`);
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo guardar el outfit:", error);
+      setWardrobeError("No se pudo guardar el outfit. Revisa tu conexión.");
+    }
+  }, [user, outfit, savedOutfits.length, refreshSavedOutfits]);
+
+  const handleActivateOutfit = useCallback(async (outfitId: number) => {
+    if (!user) return;
+    try {
+      const activated = await activateOutfit(outfitId);
+      setOutfit(activated.outfit);
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo activar el outfit:", error);
+      setWardrobeError("No se pudo activar el outfit. Revisa tu conexión.");
+    }
+  }, [user, refreshSavedOutfits]);
+
+  const handleDeleteOutfit = useCallback(async (outfitId: number) => {
+    if (!user) return;
+    const target = savedOutfits.find((saved) => saved.id === outfitId);
+    try {
+      await deleteOutfit(outfitId);
+      if (target?.isActive) {
+        setOutfit({});
+      }
+      await refreshSavedOutfits();
+    } catch (error) {
+      console.warn("No se pudo eliminar el outfit:", error);
+      setWardrobeError("No se pudo eliminar el outfit. Revisa tu conexión.");
+    }
+  }, [user, savedOutfits, refreshSavedOutfits]);
+
+  const handleDeleteItem = useCallback(async (item: ClothingItem) => {
+    if (!user) return;
+    const itemId = Number(item.id);
+    if (!Number.isFinite(itemId)) return;
+
+    try {
+      await deleteWardrobeItem(itemId);
+    } catch (error) {
+      console.warn("No se pudo eliminar la prenda:", error);
+      setWardrobeError("No se pudo eliminar la prenda. Inténtalo de nuevo.");
+      return;
+    }
+
+    setWardrobeCategories((prev) =>
+      prev.map((category) => ({
+        ...category,
+        items: category.items.filter((candidate) => candidate.id !== item.id),
+      }))
+    );
+    setSelectedClothingItem((current) => (current?.id === item.id ? null : current));
+
+    const remainingEntries = Object.entries(outfit).filter(([, value]) => value?.id !== item.id);
+    if (remainingEntries.length !== Object.keys(outfit).length) {
+      const nextOutfit = Object.fromEntries(remainingEntries) as OutfitState;
+      setOutfit(nextOutfit);
+      void persistOutfit(nextOutfit);
+    }
+  }, [user, outfit, persistOutfit]);
 
   const handleCloseDetail = () => {
     setSelectedClothingItem(null);
@@ -224,6 +386,7 @@ export default function Home() {
                   swipeDirection={swipeDirection}
                   videoRef={videoRef}
                   isFocused={true}
+                  categories={wardrobeCategories}
                 />
               )}
             </div>
@@ -246,6 +409,12 @@ export default function Home() {
 
           <div className="flex flex-col items-end gap-4 h-full pointer-events-auto">
             <Clock />
+
+            {wardrobeError && (
+              <span className="max-w-[240px] text-right text-xs text-amber-300/90 drop-shadow">
+                {wardrobeError}
+              </span>
+            )}
 
             <div className="flex items-center gap-2">
               {user ? (
@@ -400,6 +569,7 @@ export default function Home() {
           item={selectedClothingItem}
           onClose={handleCloseDetail}
           onTryOn={handleTryOn}
+          onDelete={user ? handleDeleteItem : undefined}
         />
       )}
       <TryOnWidget
@@ -409,6 +579,10 @@ export default function Home() {
         onClose={() => setIsTryOnActive(false)}
         isVisible={isTryOnActive}
         videoRef={videoRef}
+        savedOutfits={user ? savedOutfits : undefined}
+        onSaveOutfit={user ? handleSaveOutfit : undefined}
+        onActivateOutfit={user ? handleActivateOutfit : undefined}
+        onDeleteOutfit={user ? handleDeleteOutfit : undefined}
       />
     </main>
   );
